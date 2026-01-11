@@ -348,6 +348,130 @@ Uploads a local image file to Google Drive and inserts it into the document. Thi
 
 ---
 
+## Enterprise Deployment (Domain-Wide Delegation)
+
+For organizations using Google Workspace, you can deploy this MCP server without requiring individual user OAuth consent by using a **service account with domain-wide delegation**. This allows the service account to act on behalf of any user in your domain.
+
+### When to Use This
+
+- Deploying to multiple users across your organization
+- Running in headless/CLI environments (like Claude Code)
+- Centralized administration without per-user OAuth flows
+
+### Setup Instructions
+
+#### Step 1: Create a Service Account
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/) → **IAM & Admin** → **Service Accounts**
+2. Click **Create Service Account**
+3. Fill in:
+   - **Name:** `claude-docs-mcp` (or your preferred name)
+   - **Description:** `Service account for Claude MCP Google Docs access`
+4. Click **Create and Continue**
+5. Skip the optional grant access steps → Click **Done**
+
+#### Step 2: Enable Domain-Wide Delegation
+
+1. Click on the service account you just created
+2. Go to the **Details** tab
+3. Click **Show Advanced Settings** (or find "Domain-wide Delegation")
+4. Check **Enable Google Workspace Domain-wide Delegation**
+5. Click **Save**
+6. Copy the **Client ID** (a long number like `118234567890123456789`) — you'll need this in Step 4
+
+#### Step 3: Create and Download Service Account Key
+
+1. Go to the **Keys** tab for your service account
+2. Click **Add Key** → **Create new key**
+3. Select **JSON** format
+4. Click **Create** — this downloads the key file
+5. Save this file securely (e.g., `service-account.json`)
+
+⚠️ **Security:** Treat this key file like a password. Never commit it to version control.
+
+#### Step 4: Authorize in Google Workspace Admin Console
+
+A Google Workspace admin must authorize the service account to impersonate users:
+
+1. Go to [Google Workspace Admin Console](https://admin.google.com/)
+2. Navigate to **Security** → **Access and data control** → **API Controls**
+3. Scroll down to **Domain-wide Delegation** → Click **Manage Domain Wide Delegation**
+4. Click **Add new**
+5. Fill in:
+   - **Client ID:** Paste the Client ID from Step 2
+   - **OAuth scopes:** Enter these scopes (comma-separated):
+     ```
+     https://www.googleapis.com/auth/documents,https://www.googleapis.com/auth/drive,https://www.googleapis.com/auth/spreadsheets
+     ```
+6. Click **Authorize**
+
+⏳ **Note:** It can take up to 24 hours for delegation permissions to propagate, though it's usually much faster (5-10 minutes).
+
+#### Step 5: Configure the MCP Server
+
+Set the following environment variables:
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `SERVICE_ACCOUNT_PATH` | Path to the service account JSON key file | `/path/to/service-account.json` |
+| `GOOGLE_IMPERSONATE_USER` | Email of user to impersonate | `user@yourcompany.com` |
+
+**Example Claude Desktop configuration:**
+
+```json
+{
+  "mcpServers": {
+    "google-docs-mcp": {
+      "command": "node",
+      "args": ["/path/to/google-docs-mcp/dist/server.js"],
+      "env": {
+        "SERVICE_ACCOUNT_PATH": "/path/to/service-account.json",
+        "GOOGLE_IMPERSONATE_USER": "user@yourcompany.com"
+      }
+    }
+  }
+}
+```
+
+**Example Claude Code configuration (`.mcp.json`):**
+
+```json
+{
+  "mcpServers": {
+    "google-docs-mcp": {
+      "command": "node",
+      "args": ["/path/to/google-docs-mcp/dist/server.js"],
+      "env": {
+        "SERVICE_ACCOUNT_PATH": "/path/to/service-account.json",
+        "GOOGLE_IMPERSONATE_USER": "user@yourcompany.com"
+      }
+    }
+  }
+}
+```
+
+### How It Works
+
+When `GOOGLE_IMPERSONATE_USER` is set:
+1. The service account authenticates with its private key
+2. It requests a token that allows it to act as the specified user
+3. All Google Docs/Sheets/Drive operations are performed as that user
+4. The user's permissions and file access apply
+
+When `GOOGLE_IMPERSONATE_USER` is **not** set:
+- The service account acts as itself
+- Can only access documents explicitly shared with the service account's email
+- Useful for accessing shared team drives or specific documents
+
+### Troubleshooting Enterprise Setup
+
+- **"Not authorized to access this resource"** — The service account hasn't been authorized in Google Workspace Admin, or the scopes don't match exactly
+- **"Invalid impersonation"** — The user email doesn't exist in your domain, or domain-wide delegation isn't enabled
+- **"Permission denied"** — Wait 5-10 minutes for delegation permissions to propagate, or verify the user has access to the requested document
+- **Changes not taking effect** — Domain-wide delegation changes can take up to 24 hours to propagate in some cases
+
+---
+
 ## Testing
 
 The multi-tab support features have been thoroughly tested and verified:

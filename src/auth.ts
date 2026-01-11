@@ -25,8 +25,11 @@ const SCOPES = [
 // --- NEW FUNCTION: Handles Service Account Authentication ---
 // This entire function is new. It is called only when the
 // SERVICE_ACCOUNT_PATH environment variable is set.
+// Optionally supports domain-wide delegation via GOOGLE_IMPERSONATE_USER.
 async function authorizeWithServiceAccount(): Promise<JWT> {
   const serviceAccountPath = process.env.SERVICE_ACCOUNT_PATH!; // We know this is set if we are in this function
+  const impersonateUser = process.env.GOOGLE_IMPERSONATE_USER; // Optional: user to impersonate for domain-wide delegation
+
   try {
     const keyFileContent = await fs.readFile(serviceAccountPath, 'utf8');
     const serviceAccountKey = JSON.parse(keyFileContent);
@@ -35,9 +38,15 @@ async function authorizeWithServiceAccount(): Promise<JWT> {
       email: serviceAccountKey.client_email,
       key: serviceAccountKey.private_key,
       scopes: SCOPES,
+      subject: impersonateUser, // Domain-wide delegation: impersonate this user
     });
     await auth.authorize();
-    console.error('Service Account authentication successful!');
+
+    if (impersonateUser) {
+      console.error(`Service Account authentication successful! Impersonating: ${impersonateUser}`);
+    } else {
+      console.error('Service Account authentication successful!');
+    }
     return auth;
   } catch (error: any) {
     if (error.code === 'ENOENT') {
